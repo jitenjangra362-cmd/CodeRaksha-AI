@@ -46,13 +46,16 @@ class Settings:
             else None
         )
 
-        self.langsmith_tracing = str(
-            get_config_value("LANGSMITH_TRACING", "false")
-        ).lower() == "true"
+        self.langsmith_tracing = str(get_config_value("LANGSMITH_TRACING", "false")).lower() == "true"
 
         self.langsmith_project = get_config_value(
             "LANGSMITH_PROJECT", "CodeRaksha-AI"
         )
+        if self.langsmith_api_key:
+            os.environ["LANGSMITH_API_KEY"] = self.langsmith_api_key.get_secret_value()
+
+        os.environ["LANGSMITH_TRACING"] = str(self.langsmith_tracing).lower()
+        os.environ["LANGSMITH_PROJECT"] = self.langsmith_project
 
         # Supabase configuration
         self.supabase_url = get_config_value("SUPABASE_URL")
@@ -64,6 +67,7 @@ class Settings:
             if service_role_key
             else None
         )
+        self.google_client_id = get_config_value("GOOGLE_CLIENT_ID")
 
 
 settings = Settings()
