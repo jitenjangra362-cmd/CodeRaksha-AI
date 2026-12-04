@@ -1,0 +1,29 @@
+# Environment variables
+.env
+.env.*
+
+# Allow example configuration
+!.env.example
+
+# Virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
+.vscode/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# Temporary analysis files
+temp/
+*.tmp

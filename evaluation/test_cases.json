@@ -1,0 +1,128 @@
+
+[
+  {
+    "id": "TC001",
+    "name": "Unused Import Detection",
+    "code": "import os\n\nprint('Hello World')",
+    "expected_findings": [
+      {
+        "issue_type": "unused_import",
+        "line_number": 1
+      }
+    ]
+  },
+  {
+    "id": "TC002",
+    "name": "Hardcoded Password Detection",
+    "code": "password = 'admin123'\nprint('Application started')",
+    "expected_findings": [
+      {
+        "issue_type": "hardcoded_password",
+        "line_number": 1
+      }
+    ]
+  },
+  {
+    "id": "TC003",
+    "name": "Clean Python Code",
+    "code": "def greet(name):\n    return f'Hello {name}'\n\nprint(greet('Developer'))",
+    "expected_findings": []
+  },
+  {
+    "id": "TC004",
+    "name": "Unused Function Detection",
+    "code": "def calculate_total(price, tax):\n    return price + tax\n\nprint('Application started')",
+    "expected_findings": [
+      {
+        "issue_type": "unused_function",
+        "line_number": 1
+      }
+    ]
+  },
+  {
+    "id": "TC005",
+    "name": "SQL Injection Detection",
+    "code": "def get_user(user_input):\n    query = \"SELECT * FROM users WHERE name = '\" + user_input + \"'\"\n    return query",
+    "expected_findings": [
+      {
+        "issue_type": "sql_injection",
+        "line_number": 2
+      }
+    ]
+  },
+  {
+    "id": "TC006",
+    "name": "Dangerous Eval Detection",
+    "code": "def calculate(expression):\n    return eval(expression)",
+    "expected_findings": [
+      {
+        "issue_type": "dangerous_eval",
+        "line_number": 2
+      }
+    ]
+  },
+  {
+    "id": "TC007",
+    "name": "Weak Cryptography Detection",
+    "code": "import hashlib\n\ndef generate_hash(data):\n    return hashlib.md5(data.encode()).hexdigest()",
+    "expected_findings": [
+      {
+        "issue_type": "weak_crypto",
+        "line_number": 4
+      },
+      {
+        "issue_type": "import_formatting",
+        "line_number": 1
+      }
+    ]
+  },
+  {
+    "id": "TC008",
+    "name": "Multiple Security and Quality Issues",
+    "code": "import os\n\npassword = 'admin123'\n\ndef calculate(expression):\n    return eval(expression)\n\nprint('Application started')",
+    "expected_findings": [
+      {
+        "issue_type": "unused_import",
+        "line_number": 1
+      },
+      {
+        "issue_type": "hardcoded_password",
+        "line_number": 3
+      },
+      {
+        "issue_type": "dangerous_eval",
+        "line_number": 6
+      }
+    ]
+  },
+  {
+    "id": "TC009",
+    "name": "Safe Parameterized SQL Query",
+    "code": "import sqlite3\n\n\ndef get_user(connection: sqlite3.Connection, username):\n    cursor = connection.cursor()\n    cursor.execute('SELECT * FROM users WHERE name = ?', (username,))\n    return cursor.fetchone()",
+    "expected_findings": []
+  },
+  {
+    "id": "TC010",
+    "name": "Safe Literal Evaluation",
+    "code": "import ast\n\n\ndef parse_value(expression):\n    return ast.literal_eval(expression)\n\nprint(parse_value('[1, 2, 3]'))",
+    "expected_findings": []
+  },
+  {
+    "id": "TC011",
+    "name": "Environment-Based Password Configuration",
+    "code": "import os\n\npassword = os.environ.get('APP_PASSWORD')\n\ndef authenticate(user_password):\n    return user_password == password",
+    "expected_findings": []
+  },
+  {
+    "id": "TC012",
+    "name": "MD5 Used for Non-Security Checksum",
+    "code": "import hashlib\n\n\ndef calculate_checksum(data):\n    return hashlib.md5(data.encode(), usedforsecurity=False).hexdigest()\n\nprint(calculate_checksum('sample data'))",
+    "expected_findings": []
+  },
+  {
+    "id": "TC013",
+    "name": "Used Function and Clean Imports",
+    "code": "import math\n\n\ndef calculate_area(radius):\n    return math.pi * radius ** 2\n\narea = calculate_area(5)\nprint(area)",
+    "expected_findings": []
+  }
+]

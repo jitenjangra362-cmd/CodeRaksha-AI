@@ -1,0 +1,12 @@
+streamlit
+langgraph
+langchain-core
+langchain-groq
+pydantic
+python-dotenv
+ruff
+bandit
+langsmith
+pytest
+Pygments
+supabase
