@@ -48,9 +48,6 @@ class Settings:
 
         self.langsmith_tracing = str(get_config_value("LANGSMITH_TRACING", "false")).lower() == "true"
 
-        print("LangSmith tracing:", os.getenv("LANGSMITH_TRACING"))
-        print("LangSmith API key configured:", bool(os.getenv("LANGSMITH_API_KEY")))
-        print("LangSmith project:", os.getenv("LANGSMITH_PROJECT"))
 
         self.langsmith_project = get_config_value(
             "LANGSMITH_PROJECT", "CodeRaksha-AI"
@@ -61,6 +58,9 @@ class Settings:
         os.environ["LANGSMITH_TRACING"] = str(self.langsmith_tracing).lower()
         os.environ["LANGSMITH_PROJECT"] = self.langsmith_project
 
+        print("LangSmith tracing:", os.getenv("LANGSMITH_TRACING"))
+        print("LangSmith API key configured:", bool(os.getenv("LANGSMITH_API_KEY")))
+        print("LangSmith project:", os.getenv("LANGSMITH_PROJECT"))
         # Supabase configuration
         self.supabase_url = get_config_value("SUPABASE_URL")
 
