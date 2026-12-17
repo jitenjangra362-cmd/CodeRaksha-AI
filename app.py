@@ -188,32 +188,46 @@ def render_code_review(client, user_id, user_email):
     st.divider()
     st.header("Submit Python Code")
 
+    files_to_analyze = []
+
     input_method = st.radio(
         "Choose your input method:",
         ["Upload Python File", "Paste Python Code"],
         horizontal=True,
     )
 
-    source_code = ""
-    source_filename = "Pasted code"
-
     if input_method == "Upload Python File":
-        uploaded_file = st.file_uploader(
-            "Upload a Python file (maximum 1 MB)",
+        uploaded_files = st.file_uploader(
+            "Upload Python files (maximum 1 MB per file)",
             type=["py"],
+            accept_multiple_files=True,
         )
-        if uploaded_file is not None:
-            if uploaded_file.size > 1_000_000:
-                st.error("The uploaded file exceeds the 1 MB limit.")
-                return
-            source_filename = uploaded_file.name
-            try:
-                source_code = uploaded_file.getvalue().decode("utf-8")
-                st.success(f"File uploaded successfully: {uploaded_file.name}")
-                st.code(source_code, language="python")
-            except UnicodeDecodeError:
-                st.error("The file must use UTF-8 text encoding.")
-                return
+
+        if uploaded_files:
+            for uploaded_file in uploaded_files:
+                if uploaded_file.size > 1_000_000:
+                    st.error(f"{uploaded_file.name} exceeds the 1 MB limit.")
+                    return
+
+                try:
+                    source_code = uploaded_file.getvalue().decode("utf-8")
+                except UnicodeDecodeError:
+                    st.error(f"{uploaded_file.name} must use UTF-8 encoding.")
+                    return
+
+                files_to_analyze.append({
+                    "filename": uploaded_file.name,
+                    "source_code": source_code,
+                })
+
+            st.success(
+                f"{len(files_to_analyze)} Python file(s) uploaded successfully."
+            )
+
+            for file_data in files_to_analyze:
+                with st.expander(file_data["filename"]):
+                    st.code(file_data["source_code"], language="python")
+
     else:
         source_code = st.text_area(
             "Paste your Python source code:",
@@ -221,185 +235,249 @@ def render_code_review(client, user_id, user_email):
             placeholder="Write or paste your Python code here...",
         )
 
+        if source_code.strip():
+            files_to_analyze.append({
+                "filename": "Pasted code",
+                "source_code": source_code,
+            })
+
     st.divider()
 
     if st.button("Analyze Code", type="primary"):
-        if not source_code.strip():
+        if not files_to_analyze:
             st.warning("Please upload or enter Python code first.")
             return
 
-        if len(source_code.encode("utf-8")) > 1_000_000:
-            st.error("The submitted source code exceeds the 1 MB limit.")
-            return
+        for file_data in files_to_analyze:
+            if not file_data["source_code"].strip():
+                st.warning(
+                    f"{file_data['filename']} contains empty Python code."
+                )
+                return
 
-        with st.spinner("Analyzing your Python code..."):
+            if len(file_data["source_code"].encode("utf-8")) > 1_000_000:
+                st.error(f"{file_data['filename']} exceeds the 1 MB limit.")
+                return
+
+        with st.spinner("Analyzing your Python file(s)..."):
             try:
                 graph = build_review_graph()
-                initial_state = {
-                    "source_code": source_code,
-                    "syntax_valid": False,
-                    "syntax_error": None,
-                    "ruff_findings": [],
-                    "bandit_findings": [],
-                    "llm_review": None,
-                    "final_report": None,
-                    "error": None,
-                }
-                result = graph.invoke(initial_state)
+                analysis_results = []
 
-                if result.get("error"):
-                    st.error("The analysis workflow could not complete.")
-                    st.caption("Check the application logs for technical details.")
-                    return
+                for file_data in files_to_analyze:
+                    initial_state = {
+                        "source_code": file_data["source_code"],
+                        "syntax_valid": False,
+                        "syntax_error": None,
+                        "ruff_findings": [],
+                        "bandit_findings": [],
+                        "llm_review": None,
+                        "final_report": None,
+                        "error": None,
+                    }
 
-                if result.get("final_report") is None:
-                    st.error("Unable to generate the final review report.")
-                    return
+                    result = graph.invoke(initial_state)
 
-                report = result["final_report"]
+                    if result.get("error"):
+                        st.error(
+                            f"Analysis failed for {file_data['filename']}."
+                        )
+                        st.caption(
+                            "Check the application logs for technical details."
+                        )
+                        return
 
-                st.success("Code analysis completed!")
-                try:
-                    save_review(
-                        client,
-                        user_id,
-                        user_email,
-                        source_filename,
-                        source_code,
-                        report,
-                    )
-                    st.caption("This review has been saved to your history.")
-                # except Exception:
-                #     st.warning(
-                #         "Analysis completed, but the review could not be saved. "
-                #         "Check the Supabase table and RLS policies."
-                #     )
-                except Exception as e:
-                    st.error(f"Review save failed: {e}")
+                    if result.get("final_report") is None:
+                        st.error(
+                            f"Unable to generate a report for "
+                            f"{file_data['filename']}."
+                        )
+                        return
 
-                st.divider()
-                st.header("Code Review Summary")
+                    analysis_results.append({
+                        "filename": file_data["filename"],
+                        "source_code": file_data["source_code"],
+                        "result": result,
+                    })
 
-                llm_findings = result.get("llm_review") or {}
-                llm_issue_count = len(llm_findings.get("issues", []))
-
-                col1, col2, col3, col4, col5 = st.columns(5)
-                col1.metric(
-                    "Overall Status",
-                    report["overall_status"].replace("_", " ").title(),
+                st.success(
+                    f"Analysis completed for {len(analysis_results)} file(s)!"
                 )
-                col2.metric("Total Issues", report["total_issues"])
-                col3.metric("Ruff Findings", len(result["ruff_findings"]))
-                col4.metric(
-                    "Bandit Findings", len(result["bandit_findings"])
-                )
-                col5.metric("LLM Findings", llm_issue_count)
 
-                st.write(report["summary"])
-
-                st.subheader("Syntax validation")
-                if result["syntax_valid"]:
-                    st.success("Python syntax is valid.")
-                else:
-                    st.error(
-                        result.get("syntax_error")
-                        or "Python syntax validation failed"
-                    )
-
-                st.header("Security Overview")
-                severity_counts = {
-                    "critical": 0,
-                    "high": 0,
-                    "medium": 0,
-                    "low": 0,
-                }
-                for issue in report["issues"]:
-                    severity = issue["severity"].lower()
-                    if severity in severity_counts:
-                        severity_counts[severity] += 1
-
-                col1, col2, col3, col4 = st.columns(4)
-                col1.metric("🔴 Critical", severity_counts["critical"])
-                col2.metric("🟠 High", severity_counts["high"])
-                col3.metric("🟡 Medium", severity_counts["medium"])
-                col4.metric("🟢 Low", severity_counts["low"])
-
-                st.header("Detected Issues")
-                if report["issues"]:
-                    security_issues = [
-                        issue
-                        for issue in report["issues"]
-                        if issue["source"] == "Bandit"
-                    ]
-                    quality_issues = [
-                        issue
-                        for issue in report["issues"]
-                        if issue["source"] in ["Ruff", "LLM"]
-                    ]
-
-                    st.subheader("Security Findings")
-                    if security_issues:
-                        for index, issue in enumerate(security_issues, 1):
-                            severity_icons = {
-                                "critical": "🔴",
-                                "high": "🟠",
-                                "medium": "🟡",
-                                "low": "🟢",
-                            }
-                            severity = issue["severity"].lower()
-                            icon = severity_icons.get(severity, "⚪")
-                            with st.expander(
-                                f"{index}. {icon} {issue['title']} "
-                                f"({issue['severity'].upper()})"
-                            ):
-                                st.write("**Description:**", issue["description"])
-                                st.write("**Line Number:**", issue["line_number"])
-                                st.write("**Evidence:**", issue["evidence"])
-                                display_issue_code(
-                                    source_code, issue["line_number"]
-                                )
-                                st.write(
-                                    "**Recommendation:**",
-                                    issue["recommendation"],
-                                )
-                    else:
-                        st.success("No security issue detected!")
+                for analysis in analysis_results:
+                    source_filename = analysis["filename"]
+                    source_code = analysis["source_code"]
+                    result = analysis["result"]
+                    report = result["final_report"]
 
                     st.divider()
-                    st.subheader("Code Quality & AI Findings")
-                    if quality_issues:
-                        for index, issue in enumerate(quality_issues, 1):
-                            severity_icons = {
-                                "critical": "🔴",
-                                "high": "🟠",
-                                "medium": "🟡",
-                                "low": "🟢",
-                            }
-                            severity = issue["severity"].lower()
-                            icon = severity_icons.get(severity, "⚪")
-                            with st.expander(
-                                f"{index}. {icon} {issue['title']} "
-                                f"({issue['severity'].upper()})"
-                            ):
-                                st.write("**Category:**", issue["category"])
-                                st.write("**Source:**", issue["source"])
-                                st.write("**Description:**", issue["description"])
-                                st.write("**Line Number:**", issue["line_number"])
-                                st.write("**Evidence:**", issue["evidence"])
-                                display_issue_code(
-                                    source_code, issue["line_number"]
-                                )
-                                st.write(
-                                    "**Recommendation:**",
-                                    issue["recommendation"],
-                                )
-                    else:
-                        st.success("No code quality or AI findings detected.")
-                else:
-                    st.success("No issues detected!")
+                    st.header(f"Code Review: {source_filename}")
 
-            except Exception:
+                    try:
+                        save_review(
+                            client,
+                            user_id,
+                            user_email,
+                            source_filename,
+                            source_code,
+                            report,
+                        )
+                        st.caption(
+                            f"Review for {source_filename} saved to your history."
+                        )
+                    except Exception:
+                        st.warning(
+                            f"Analysis completed for {source_filename}, "
+                            "but its review could not be saved to history."
+                        )
+
+                    st.subheader("Code Review Summary")
+
+                    llm_findings = result.get("llm_review") or {}
+                    llm_issue_count = len(llm_findings.get("issues", []))
+
+                    col1, col2, col3, col4, col5 = st.columns(5)
+                    col1.metric(
+                        "Overall Status",
+                        report["overall_status"].replace("_", " ").title(),
+                    )
+                    col2.metric("Total Issues", report["total_issues"])
+                    col3.metric("Ruff Findings", len(result["ruff_findings"]))
+                    col4.metric(
+                        "Bandit Findings", len(result["bandit_findings"])
+                    )
+                    col5.metric("LLM Findings", llm_issue_count)
+
+                    st.write(report["summary"])
+
+                    st.subheader("Syntax validation")
+                    if result["syntax_valid"]:
+                        st.success("Python syntax is valid.")
+                    else:
+                        st.error(
+                            result.get("syntax_error")
+                            or "Python syntax validation failed"
+                        )
+
+                    st.header("Security Overview")
+                    severity_counts = {
+                        "critical": 0,
+                        "high": 0,
+                        "medium": 0,
+                        "low": 0,
+                    }
+
+                    for issue in report["issues"]:
+                        severity = issue["severity"].lower()
+                        if severity in severity_counts:
+                            severity_counts[severity] += 1
+
+                    col1, col2, col3, col4 = st.columns(4)
+                    col1.metric("🔴 Critical", severity_counts["critical"])
+                    col2.metric("🟠 High", severity_counts["high"])
+                    col3.metric("🟡 Medium", severity_counts["medium"])
+                    col4.metric("🟢 Low", severity_counts["low"])
+
+                    st.header("Detected Issues")
+
+                    if report["issues"]:
+
+                        severity_order = {
+                            "critical": 4,
+                            "high": 3,
+                            "medium": 2,
+                            "low": 1
+                        }
+                        sorted_issues = sorted(
+                            report["issues"],
+                            key=lambda issue: severity_order.get(str(issue.get("severity", "")).lower(),0),
+                            reverse=True)
+                    
+                        security_issues = [
+                            issue
+                            for issue in sorted_issues
+                            if issue["source"] == "Bandit"
+                        ]
+                        quality_issues = [
+                            issue
+                            for issue in sorted_issues
+                            if issue["source"] in ["Ruff", "LLM"]
+                        ]
+
+                        st.subheader("Security Findings")
+                        if security_issues:
+                            for index, issue in enumerate(security_issues, 1):
+                                severity_icons = {
+                                    "critical": "🔴",
+                                    "high": "🟠",
+                                    "medium": "🟡",
+                                    "low": "🟢",
+                                }
+                                severity = issue["severity"].lower()
+                                icon = severity_icons.get(severity, "⚪")
+                                with st.expander(
+                                    f"{index}. {icon} {issue['title']} "
+                                    f"({issue['severity'].upper()})"
+                                ):
+                                    st.write(
+                                        "**Description:**", issue["description"]
+                                    )
+                                    st.write(
+                                        "**Line Number:**", issue["line_number"]
+                                    )
+                                    st.write("**Evidence:**", issue["evidence"])
+                                    display_issue_code(
+                                        source_code, issue["line_number"]
+                                    )
+                                    st.write(
+                                        "**Recommendation:**",
+                                        issue["recommendation"],
+                                    )
+                        else:
+                            st.success("No security issue detected!")
+
+                        st.divider()
+                        st.subheader("Code Quality & AI Findings")
+                        if quality_issues:
+                            for index, issue in enumerate(quality_issues, 1):
+                                severity_icons = {
+                                    "critical": "🔴",
+                                    "high": "🟠",
+                                    "medium": "🟡",
+                                    "low": "🟢",
+                                }
+                                severity = issue["severity"].lower()
+                                icon = severity_icons.get(severity, "⚪")
+                                with st.expander(
+                                    f"{index}. {icon} {issue['title']} "
+                                    f"({issue['severity'].upper()})"
+                                ):
+                                    st.write("**Category:**", issue["category"])
+                                    st.write("**Source:**", issue["source"])
+                                    st.write(
+                                        "**Description:**", issue["description"]
+                                    )
+                                    st.write(
+                                        "**Line Number:**", issue["line_number"]
+                                    )
+                                    st.write("**Evidence:**", issue["evidence"])
+                                    display_issue_code(
+                                        source_code, issue["line_number"]
+                                    )
+                                    st.write(
+                                        "**Recommendation:**",
+                                        issue["recommendation"],
+                                    )
+                        else:
+                            st.success(
+                                "No code quality or AI findings detected."
+                            )
+                    else:
+                        st.success("No issues detected!")
+
+            except Exception as e:
                 st.error("Code analysis failed.")
+                st.exception(e)
                 st.caption(
                     "Check the application logs and LangSmith trace for details."
                 )

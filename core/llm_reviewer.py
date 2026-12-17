@@ -1,4 +1,5 @@
 import json
+import tiktoken
 from config import settings
 
 from langchain_groq import ChatGroq
@@ -6,6 +7,11 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 from core.prompt import SYSTEM_PROMPT, build_review_prompt
 from core.validator import validate_review_report
+
+def estimate_tokens(text: str) -> int:
+    """Estimate tokens using the GPT-OSS tokenizer."""
+    encoding = tiktoken.get_encoding("o200k_harmony")
+    return len(encoding.encode(text))
 
 def review_python_code(source_code: str, static_findings: dict):
     """
@@ -28,13 +34,105 @@ def review_python_code(source_code: str, static_findings: dict):
         api_key=settings.groq_api_key.get_secret_value()
     )
 
+    compact_static_findings = {
+        "ruff": [
+            {
+                "code": finding.get("code"),
+                "message": finding.get("message"),
+                "line": finding.get("location", {}).get("row"),
+                "column": finding.get("location", {}).get("column"),
+                "severity": finding.get("severity")
+            }
+            for finding in static_findings.get("ruff", [])
+        ],
+        "bandit": [
+            {
+                "test_id": finding.get("test_id"),
+                "issue_text": finding.get("issue_text"),
+                "line": finding.get("line_number"),
+                "severity": finding.get("issue_severity"),
+                "confidence": finding.get("issue_confidence")
+            }
+            for finding in static_findings.get("bandit", [])
+        ]
+    }
+    original_static_tokens = estimate_tokens(
+        json.dumps(static_findings, ensure_ascii=False)
+    )
+    compact_static_tokens = estimate_tokens(
+        json.dumps(compact_static_findings, ensure_ascii=False)
+    )
+    human_prompt = build_review_prompt(
+        source_code, compact_static_findings
+    )
+    estimated_input_tokens = estimate_tokens(
+        SYSTEM_PROMPT + "\n" + human_prompt
+    )
+    print("\n--- OPTIMIZATION RESULTS ---")
+    print("Original static findings:", original_static_tokens)
+    print("Compact static findings:", compact_static_tokens)
+    print(
+        "Tokens saved:",
+        original_static_tokens - compact_static_tokens
+    )
+    print("Estimated complete input:", estimated_input_tokens)
+
     messages = [
         SystemMessage(content=SYSTEM_PROMPT),
-        HumanMessage(
-            content=build_review_prompt(source_code, static_findings)
-        )
+        # HumanMessage(
+        #     content=build_review_prompt(source_code, static_findings)
+        # )
+        HumanMessage(content=human_prompt)
     ]
+################
+    human_prompt = build_review_prompt(source_code, static_findings)
 
+    system_tokens = estimate_tokens(SYSTEM_PROMPT)
+    source_tokens = estimate_tokens(source_code)
+    static_findings_tokens = estimate_tokens(json.dumps(static_findings, ensure_ascii=False))
+    human_prompt_tokens = estimate_tokens(human_prompt)
+
+    print("\n--- STATIC ANALYSIS TOKEN BREAKDOWN ---")
+
+    ruff_findings = static_findings.get("ruff", [])
+    bandit_findings = static_findings.get("bandit", [])
+
+    if ruff_findings:
+            print("\n--- SAMPLE RUFF FINDING ---")
+            print(json.dumps(
+                ruff_findings[0],
+                indent=2,
+                ensure_ascii=False
+            ))
+
+    print("Ruff finding count:", len(ruff_findings))
+    print(
+        "Ruff tokens:",
+        estimate_tokens(json.dumps(ruff_findings, ensure_ascii=False))
+    )
+
+    print("Bandit finding count:", len(bandit_findings))
+    print(
+        "Bandit tokens:",
+        estimate_tokens(json.dumps(bandit_findings, ensure_ascii=False))
+    )
+
+    print(
+        "Total static findings:",
+        estimate_tokens(json.dumps(static_findings, ensure_ascii=False))
+    )
+
+    input_text = SYSTEM_PROMPT + "\n" + human_prompt
+    estimated_tokens = estimate_tokens(input_text)
+
+    print("\n--- TOKEN BREAKDOWN ---")
+    print("System prompt:", system_tokens)
+    print("Source code:", source_tokens)
+    print("Static findings:", static_findings_tokens)
+    print("Human prompt:", human_prompt_tokens)
+    print("Estimated total input:", estimated_tokens)
+    print("Configured model:", settings.model_name)
+#########################
     response = llm.invoke(messages)
     # print("\n--- GROQ DEBUG ---")
     # print("Content:", repr(response.content))
